@@ -1,11 +1,18 @@
-## 0.3.11
-
 ## 0.3.12
 
 - Interpret replacement escapes and capture references consistently across editor and multi-file replacements.
 - Use original match captures, including lookarounds and multiline anchors.
 - Preserve document line endings and add replacement regression tests.
 
+
+- Prefer the active editor; validate remembered editor fallback.
+- Reject stale selected-text ranges after document edits; preserve range after Dock single replacement.
+- Clear obsolete highlights and mark result snapshots stale after edits.
+- Prevent overlapping Dock actions and check document versions before navigation and single replacement.
+- Show searched filename or open-file scope in count and no-match status.
+- Clear stored snapshot on Clear.
+- 
+## 0.3.11
 
 - Prefer the active editor; validate remembered editor fallback.
 - Reject stale selected-text ranges after document edits; preserve range after Dock single replacement.
