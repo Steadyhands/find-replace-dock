@@ -1,6 +1,6 @@
 # Build And Publication Preparation
 
-This repository contains the v0.3.9 extension source and release-preparation documents.
+This repository contains the v0.3.12 extension source and release-preparation documents.
 
 ## Checks
 

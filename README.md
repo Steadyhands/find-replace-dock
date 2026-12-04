@@ -23,23 +23,41 @@ The extension leaves VS Code's normal `Ctrl+F` and `Ctrl+H` shortcuts unchanged.
 
 1. Open a text document and choose **Find** or **Replace**.
 2. Enter a Find expression. In Replace, enter optional replacement text.
-3. Choose Current file, Selected text or All open files (visible editors).
+3. Choose Current file, Selected text or All open files.
 4. Use **Next** or **Previous** to inspect matches. **Count All** reports the number found.
 5. **Replace Once** replaces one match and leaves the cursor at that location. **Replace & Next** also advances. **Replace All** applies every match in the chosen scope.
 
 **Selected text:** first select a range in the editor. Switch to Current file and back to reset the stored selection.
 
-**Note:** the single-file *All open files* option currently means **visible editors**. The separate Find in Files tab can search background open tabs.
+**Note:** *All open files* includes text files in background editor tabs as well as visible editors.
 
 ## Regular Expressions
 
-Enable **Regular expressions (JavaScript)** to use JavaScript regex syntax, including capture groups, lookarounds and Unicode property escapes. This is **not** the Perl engine. `^` and `$` work at each line boundary (multiline mode); case-insensitive searches add the `i` flag.
+Enable **Regular expressions** to use JavaScript regex syntax, including capture groups, lookarounds and Unicode property escapes. This is **not** the Perl engine. `^` and `$` work at each line boundary (multiline mode); case-insensitive searches add the `i` flag.
 
 | Find | Replace | Result |
 | --- | --- | --- |
 | `^([a-z])` | (none) | Find lowercase letters at the start of lines |
 | `(foo)(bar)` | `$2$1` | Change `foobar` to `barfoo` |
 | `\b([0-9]+) miles\b` | `$1 mi` | Change `12 miles` to `12 mi` |
+
+### Replacement Syntax
+
+With Regular expressions enabled:
+
+| Replace | Result |
+| --- | --- |
+| `\n` / `\n\n` | Newline / blank line between paragraphs |
+| `\t` | Tab |
+| `\\` / `\\n` | Literal backslash / literal backslash followed by n |
+| `$0` or `$&` | Entire match |
+| `$1`, `$2` | Numbered capture groups |
+| `$$` | Literal dollar sign |
+| `$<name>` | Named capture group |
+| `\u$1`, `\l$1` | Uppercase or lowercase first character of capture |
+| `\U$1`, `\L$1` | Uppercase or lowercase entire capture |
+
+With Regular expressions disabled, replacement text is literal. Actual line breaks are normalised to the document's LF or CRLF convention. Existing saved regex replacements containing literal backslashes may need escaping again. These conventions cover common VS Code replacement syntax; full parity with native Find and Replace is not claimed.
 
 Check replacements carefully when using lookarounds, zero-length matches or complex patterns. Some JavaScript regexes can take a long time to evaluate. Match-count limits are not time limits.
 
@@ -69,6 +87,7 @@ The fields accept multiline content, but pressing Enter triggers Find Next; use 
 
 ## Troubleshooting
 
+- **No matches for `^` or `$`:** confirm regex is enabled; this was fixed in v0.3.2.
 - **No results in Selected text:** select text in the editor, then reset the scope if needed.
 - **Unexpected regex error:** verify JavaScript syntax, not Perl-only features.
 - **No matching files:** check the scope, file filter and open workspace.

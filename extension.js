@@ -6,19 +6,30 @@ const MAX_MATCHES = 50000;
 const MAX_LIBRARY_ENTRIES = 1000;
 const MAX_IMPORT_BYTES = 1024 * 1024;
 const multi = require('./multi');
+const {openTextUris} = require('./open-documents');
+const {usable,currentEditor,selectionAnchor}=require('./search-state');
 let lastEditor;
 function activate(context) {
   lastEditor = vscode.window.activeTextEditor;
-  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(e => { if (e && e.document.uri.scheme !== 'output') lastEditor=e; }));
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(e => { if (usable(e)) lastEditor=e; }));
   const resultsProvider = new ResultsProvider();
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('findReplaceDock.results',resultsProvider,{webviewOptions:{retainContextWhenHidden:true}}));
   const provider = new FindProvider(context,resultsProvider);
+  context.subscriptions.push(provider.decorations);
+  context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event=>{
+    if(!event.contentChanges.length)return;
+    for(const editor of vscode.window.visibleTextEditors)if(editor.document===event.document)editor.setDecorations(provider.decorations,[]);
+    resultsProvider.publish();
+  }));
+  context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(doc=>{
+    if(lastEditor?.document===doc)lastEditor=undefined;
+    resultsProvider.publish();
+  }));
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('findReplaceDock.panel',provider,{webviewOptions:{retainContextWhenHidden:true}}));
   context.subscriptions.push(vscode.commands.registerCommand('findReplaceDock.focus',()=>vscode.commands.executeCommand('findReplaceDock.panel.focus')));
 }
 // Search and replacement semantics are shared with multi.js to prevent drift.
 const makeRegex = regexEngine.makeRegex;
-const escapeRegex = regexEngine.escapeRegex;
 function matches(document,state,selection){
   const regex=makeRegex(state); if(!regex)return [];
   const text=document.getText(); const found=[]; let m;
@@ -30,11 +41,6 @@ function matches(document,state,selection){
     if(found.length>=MAX_MATCHES)break;
   }
   return found;
-}
-/** Retains the historical replacement signature used by editor actions. */
-function replacement(pattern,match,repl,caseSensitive){
-  const anchored=new RegExp('^(?:'+pattern+')$','u'+(caseSensitive?'':'i'));
-  return match.text.replace(anchored,repl);
 }
 /**
  * Webview provider and extension-host boundary.
@@ -55,10 +61,10 @@ class ResultsProvider {
     view.webview.onDidReceiveMessage(async message=>{
       if(!message||typeof message!=='object')return;
       if(message.type==='ready'){this.publish();return;}
-      if(message.type==='clear'){this.items=[];this.query=null;this.publish();return;}
+      if(message.type==='clear'){this.items=[];this.query=null;this.source=null;this.publish();return;}
       if(message.type==='refresh'&&this.source){
         try{
-          const data=this.source.editors.map(editor=>({editor,items:matches(editor.document,this.source.state,this.source.selections.get(editor.document.uri.toString())||null)}));
+          const data=await Promise.all(this.source.uris.map(async uri=>{const document=await vscode.workspace.openTextDocument(uri);const anchor=this.source.selections.get(uri.toString());if(anchor&&(anchor.document!==document||anchor.version!==document.version))throw Error('Selected text changed. Select the range again and run List Lines.');return {document,items:matches(document,this.source.state,anchor?.range||null)};}));
           this.capture(data,this.source.state,this.source.selections);
         }catch(error){vscode.window.showErrorMessage('Find Results: '+error.message);}
         return;
@@ -68,8 +74,8 @@ class ResultsProvider {
   }
   capture(data,state,selections=new Map()){
     this.items=[];
-    for(const {editor,items} of data){
-      const doc=editor.document,uri=doc.uri.toString();
+    for(const {document:doc,items} of data){
+      const uri=doc.uri.toString();
       // Collect distinct lines; multiple matches on a line yield one entry.
       const byLine=new Map();
       for(const item of items){
@@ -83,7 +89,7 @@ class ResultsProvider {
       }
 
     }
-    this.source={editors:data.map(x=>x.editor),state:{...state},selections};
+    this.source={uris:data.map(x=>x.document.uri),state:{...state},selections};
     this.query=state.find;
     this.publish();
   }
@@ -165,7 +171,7 @@ class ResultsProvider {
   }
 }
 class FindProvider {
-  constructor(context,resultsProvider){this.resultsProvider=resultsProvider;this.context=context;this.decorations=vscode.window.createTextEditorDecorationType({backgroundColor:'rgba(255,190,40,.24)',border:'1px solid rgba(255,190,40,.45)'});this.anchor=new Map();this.last=new Map();this.history=context.globalState.get('history',{find:[],replace:[]});this.patterns=context.globalState.get('savedPatterns',[]);}
+  constructor(context,resultsProvider){this.resultsProvider=resultsProvider;this.context=context;this.decorations=vscode.window.createTextEditorDecorationType({backgroundColor:'rgba(255,190,40,.24)',border:'1px solid rgba(255,190,40,.45)'});this.anchor=new Map();this.busy=false;this.history=context.globalState.get('history',{find:[],replace:[]});this.patterns=context.globalState.get('savedPatterns',[]);}
   resolveWebviewView(view){
     this.view=view;const web=view.webview;web.options={enableScripts:true,localResourceRoots:[]};web.html=this.html(web);
     web.onDidReceiveMessage(async msg=>{
@@ -175,7 +181,7 @@ class FindProvider {
       if(msg.type==='patterns'){if(!['save','manage','import','export'].includes(msg.action))return;try{if(msg.state)regexEngine.validateState(msg.state);await this.managePatterns(msg.action,msg.state,msg.index);}catch(e){this.send({type:'status',text:'Pattern error: '+e.message,error:true});}return;}
       if(msg.type==='chooseFolder'){const picked=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,openLabel:'Use this folder'});if(picked?.length)this.send({type:'folder',uri:picked[0].toString(),label:picked[0].fsPath});return;}
       if(msg.type!=='action'||!['resetSelection','multiFind','multiReplace','count','listLines','replaceAll','replaceOnce','replaceNext','next','previous'].includes(msg.action))return;
-      try{regexEngine.validateState(msg.state);await this.run(msg.action,msg.state);}catch(err){this.send({type:'status',text:'Error: '+err.message,error:true});}
+      if(this.busy){this.send({type:'status',text:'A search or replacement is already running.'});return;}this.busy=true;try{regexEngine.validateState(msg.state);await this.run(msg.action,msg.state);}catch(err){this.send({type:'status',text:'Error: '+err.message,error:true});}finally{this.busy=false;}
     });
   }
   async managePatterns(action,state,index){
@@ -216,37 +222,40 @@ class FindProvider {
     this.send({type:'patterns',patterns:this.patterns});this.send({type:'status',text:'Saved patterns updated ('+this.patterns.length+').'});
   }
   send(msg){this.view?.webview.postMessage(msg);}
-  getEditors(scope){
-    const all=vscode.window.visibleTextEditors.filter(e=>!e.document.isClosed);
-    if(scope==='open'){
-      const docs=new Set(),editors=[];
-      for(const e of [lastEditor,...all].filter(Boolean)){const k=e.document.uri.toString();if(!docs.has(k)){docs.add(k);editors.push(e);}}
-      return editors;
+  async getDocuments(scope){
+    const active=currentEditor(vscode.window,lastEditor);
+    if(scope!=='open')return active?[{document:active.document,editor:active}]:[];
+    const visible=new Map(vscode.window.visibleTextEditors.map(e=>[e.document.uri.toString(),e]));
+    const uris=openTextUris(vscode);
+    // Include an active editor even if VS Code has not yet registered its tab.
+    if(active&&!uris.some(u=>u.toString()===active.document.uri.toString()))uris.unshift(active.document.uri);
+    const entries=[];
+    for(const uri of uris){
+      try{const document=await vscode.workspace.openTextDocument(uri);entries.push({document,editor:visible.get(uri.toString())||null});}
+      catch{/* A tab may have closed while the search was starting. */}
     }
-    const editor=lastEditor||vscode.window.activeTextEditor;return editor?[editor]:[];
+    return entries;
   }
   getSelection(editor,state){
     if(state.scope!=='selection')return null;
-    const key=editor.document.uri.toString();
-    if(!this.anchor.has(key)){if(editor.selection.isEmpty)throw Error('Select text in the editor before using Selected text.');this.anchor.set(key,new vscode.Range(editor.selection.start,editor.selection.end));}
-    return this.anchor.get(key);
+    return selectionAnchor(this.anchor,editor,(start,end)=>new vscode.Range(start,end));
   }
   async run(action,state){
     if(action==='resetSelection'){this.anchor.clear();this.send({type:'status',text:'Selection scope reset.'});return;}
     if(!state.find){this.send({type:'status',text:'Enter text to find.'});return;}
     if(action==='multiFind'||action==='multiReplace'){this.remember('find',state.find);if(action==='multiReplace')this.remember('replace',state.replace);await multi.search(vscode,state,action==='multiReplace',this.send.bind(this));return;}
-    const editors=this.getEditors(state.scope);if(!editors.length)throw Error('Open a text editor first.');
-    let pattern;try{pattern=state.regex?state.find:escapeRegex(state.find);makeRegex(state);}catch(e){throw Error('Invalid regular expression: '+e.message);}
-    const data=editors.map(editor=>({editor,items:matches(editor.document,state,this.getSelection(editor,state))}));
+    const editors=await this.getDocuments(state.scope);if(!editors.length)throw Error('Open a text editor first.');
+    try{makeRegex(state);}catch(e){throw Error('Invalid regular expression: '+e.message);}
+    const data=editors.map(({document,editor})=>({document,editor,items:matches(document,state,editor?this.getSelection(editor,state):null)}));
     const total=data.reduce((n,d)=>n+d.items.length,0);
     this.send({type:'count',count:total});
-    if(state.highlight){for(const d of data)d.editor.setDecorations(this.decorations,d.items.slice(0,5000).map(m=>m.range));}
-    else for(const d of data)d.editor.setDecorations(this.decorations,[]);
+    if(state.highlight){for(const d of data)if(d.editor)d.editor.setDecorations(this.decorations,d.items.slice(0,5000).map(m=>m.range));}
+    else for(const d of data)if(d.editor)d.editor.setDecorations(this.decorations,[]);
     if(action==='listLines'){
       // Snapshot each matching line once, retaining all match offsets on that line.
       // Results remain static until the user explicitly refreshes or clears them.
       const selections=new Map();
-      if(state.scope==='selection')for(const d of data)selections.set(d.editor.document.uri.toString(),this.getSelection(d.editor,state));
+      if(state.scope==='selection')for(const d of data)selections.set(d.document.uri.toString(),this.anchor.get(d.document.uri.toString()));
       this.resultsProvider.capture(data,state,selections);
       this.remember('find',state.find);
       await vscode.commands.executeCommand('workbench.view.extension.findReplaceDockResults');
@@ -254,49 +263,57 @@ class FindProvider {
       this.send({type:'status',text:`${this.resultsProvider.items.length} matching lines listed.`});
       return;
     }
-    if(action==='count'){this.send({type:'status',text:`${total} occurrence${total===1?'':'s'} found.`});return;}
-    if(!total){this.send({type:'status',text:'No matches.'});return;}
+    if(action==='count'){this.send({type:'status',text:`${total} occurrence${total===1?'':'s'} found. ${state.scope==='open'?'All open files':vscode.workspace.asRelativePath(editors[0].document.uri,false)}`});return;}
+    if(!total){this.send({type:'status',text:'No matches. '+(state.scope==='open'?'All open files':vscode.workspace.asRelativePath(editors[0].document.uri,false))});return;}
     this.remember('find',state.find);if(action.startsWith('replace'))this.remember('replace',state.replace);
     if(action==='replaceAll'){
       const edit=new vscode.WorkspaceEdit();let count=0;
-      for(const d of data)for(const m of d.items){edit.replace(d.editor.document.uri,m.range,replacement(pattern,m,state.replace,state.case));count++;}
+      for(const d of data)for(const m of d.items){edit.replace(d.document.uri,m.range,regexEngine.replacement(state,m.groups,d.document.eol===vscode.EndOfLine.CRLF?'\r\n':'\n'));count++;}
       const ok=await vscode.workspace.applyEdit(edit);if(!ok)throw Error('Replacement could not be applied.');
       this.send({type:'status',text:`${count} items replaced.`});return;
     }
-    const flat=data.flatMap(d=>d.items.map(item=>({editor:d.editor,item})));
-    const current=lastEditor||editors[0];const currentUri=current.document.uri.toString();
-    const key=currentUri+'|'+state.scope+'|'+state.find+'|'+state.regex+'|'+state.case+'|'+state.whole;
+    const flat=data.flatMap(d=>d.items.map(item=>({document:d.document,editor:d.editor,item,version:d.document.version})));
+    const current=currentEditor(vscode.window,lastEditor)||editors[0].editor;
+    const currentDocument=current?.document||editors[0].document;
+    const currentUri=currentDocument.uri.toString();
     let target;
     if(action==='replaceOnce'||action==='replaceNext'){
       // Use selected match when available, otherwise first match at/after cursor.
-      const offset=current.document.offsetAt(current.selection.start);
-      target=flat.find(f=>f.editor.document.uri.toString()===currentUri && f.item.start===offset && current.document.offsetAt(current.selection.end)===f.item.end)
-        ||flat.find(f=>f.editor.document.uri.toString()===currentUri && f.item.start>=offset)
+      const offset=current?current.document.offsetAt(current.selection.start):0;
+      target=flat.find(f=>f.document.uri.toString()===currentUri && f.item.start===offset && current&&current.document.offsetAt(current.selection.end)===f.item.end)
+        ||flat.find(f=>f.document.uri.toString()===currentUri && f.item.start>=offset)
         ||flat[0];
-      const editor=target.editor;const start=target.item.range.start;
-      const text=replacement(pattern,target.item,state.replace,state.case);
+      const editor=await vscode.window.showTextDocument(target.document,{preview:false,preserveFocus:false});const start=target.item.range.start;
+      if(editor.document.version!==target.version)throw Error('Document changed during search. Run the search again.');
+      const text=regexEngine.replacement(state,target.item.groups,editor.document.eol===vscode.EndOfLine.CRLF?'\r\n':'\n');
+      const scopeEnd=state.scope==='selection'?editor.document.offsetAt(this.anchor.get(target.document.uri.toString()).range.end):0;
       const ok=await editor.edit(builder=>builder.replace(target.item.range,text),{undoStopBefore:true,undoStopAfter:true});
       if(!ok)throw Error('Could not edit this document.');
       const position=start.translate(0,0);
       editor.selection=new vscode.Selection(position,position);
       editor.revealRange(new vscode.Range(position,position),vscode.TextEditorRevealType.InCenterIfOutsideViewport);
-      await vscode.window.showTextDocument(editor.document,{viewColumn:editor.viewColumn,preserveFocus:true});
-      this.last.set(key,{offset:editor.document.offsetAt(position)+text.length});
+      
+      // Preserve the selected scope after our own single replacement only.
+      if(state.scope==='selection'){
+        const anchor=this.anchor.get(target.document.uri.toString());
+        if(anchor){const endOffset=scopeEnd+text.length-(target.item.end-target.item.start);this.anchor.set(target.document.uri.toString(),{document:editor.document,version:editor.document.version,range:new vscode.Range(anchor.range.start,editor.document.positionAt(endOffset))});}
+      }
       this.send({type:'status',text:'1 item replaced. '+(action==='replaceOnce'?'Stayed at replacement.':'Use Next to advance.')});
       if(action==='replaceNext')await this.run('next',state);
       return;
     }
-    const currentOffset=current.document.offsetAt(current.selection.active);
+    const currentOffset=current?current.document.offsetAt(current.selection.active):0;
     if(action==='next'||action==='previous'){
-      const currentIndex=flat.findIndex(f=>f.editor.document.uri.toString()===currentUri && f.item.start===current.document.offsetAt(current.selection.start) && f.item.end===current.document.offsetAt(current.selection.end));
+      const currentIndex=flat.findIndex(f=>f.document.uri.toString()===currentUri && current&&f.item.start===current.document.offsetAt(current.selection.start) && f.item.end===current.document.offsetAt(current.selection.end));
       if(currentIndex>=0)target=flat[(currentIndex+(action==='next'?1:flat.length-1))%flat.length];
       else {
-        const idx=flat.findIndex(f=>f.editor.document.uri.toString()===currentUri && f.item.start>=currentOffset);
+        const idx=flat.findIndex(f=>f.document.uri.toString()===currentUri && f.item.start>=currentOffset);
         target=flat[action==='next'?(idx>=0?idx:0):(idx>0?idx-1:flat.length-1)];
       }
-      await vscode.window.showTextDocument(target.editor.document,{viewColumn:target.editor.viewColumn,preserveFocus:false});
-      target.editor.selection=new vscode.Selection(target.item.range.start,target.item.range.end);
-      target.editor.revealRange(target.item.range,vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      const targetEditor=await vscode.window.showTextDocument(target.document,{preview:false,preserveFocus:false});
+      if(targetEditor.document.version!==target.version)throw Error('Document changed during search. Run the search again.');
+      targetEditor.selection=new vscode.Selection(target.item.range.start,target.item.range.end);
+      targetEditor.revealRange(target.item.range,vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       this.send({type:'status',text:`Match ${flat.indexOf(target)+1} of ${total}.`});return;
     }
   }
@@ -308,7 +325,7 @@ class FindProvider {
   <label class="title" for="patternSelect">Saved Patterns:</label><select id="patternSelect" aria-label="Saved patterns"><option value="">Choose a saved pattern…</option></select><div class="pattern-actions"><button id="patternSave" title="Save the current Find and optional Replace expression">Save Current</button><button id="patternManage">Manage…</button><button id="patternImport">Import…</button><button id="patternExport">Export…</button></div>
   <div class="field-heading"><label class="title" for="find">Find what:</label><button id="findHistory" title="Search history">History ▾</button></div><textarea id="find" spellcheck="false" placeholder="Search text or regular expression"></textarea><select id="findHistoryList" class="history-select hidden" aria-label="Previous searches"><option value="">Choose previous search…</option></select>
   <section id="replaceSection" class="hidden"><div class="field-heading"><label class="title" for="replace">Replace with:</label><button id="replaceHistory" title="Replacement history">History ▾</button></div><textarea id="replace" spellcheck="false" placeholder="Replacement text"></textarea><select id="replaceHistoryList" class="history-select hidden" aria-label="Previous replacements"><option value="">Choose previous replacement…</option></select></section>
-  <fieldset id="singleScope" class="scope"><legend>In:</legend><label><input type="radio" name="scope" value="current" checked> Current file</label><label><input type="radio" name="scope" value="selection"> Selected text</label><label><input type="radio" name="scope" value="open"> All open files (visible editors)</label></fieldset>
+  <fieldset id="singleScope" class="scope"><legend>In:</legend><label><input type="radio" name="scope" value="current" checked> Current file</label><label><input type="radio" name="scope" value="selection"> Selected text</label><label><input type="radio" name="scope" value="open"> All open files</label></fieldset>
   <fieldset id="multiScope" class="scope hidden"><legend>Search in:</legend><label><input type="radio" name="multiScope" value="open" checked> All open files</label><label><input type="radio" name="multiScope" value="workspace"> Current workspace</label><label><input type="radio" name="multiScope" value="folder"> Selected folder</label><div id="folderRow" class="folder-row hidden"><input id="folderPath" readonly placeholder="Choose a folder…"><button id="browseFolder">Browse…</button></div><label class="title" for="fileFilter">Files to include:</label><input id="fileFilter" value="**/*" placeholder="**/*.md" style="box-sizing:border-box;width:100%;background:var(--vscode-input-background);color:var(--vscode-foreground);padding:5px;border:1px solid var(--vscode-input-border)"></fieldset>
   <div id="multiFindActions" class="actions hidden"><button data-action="multiFind" class="primary">Find All in Files</button></div><div id="multiReplaceActions" class="actions hidden"><button data-action="multiReplace" class="primary">Preview Replacements</button></div>
   <div id="findActions" class="actions"><button data-action="next" >Next</button><button data-action="previous">Previous</button><button data-action="count">Count All</button><button data-action="listLines">List Lines</button></div>
@@ -335,7 +352,7 @@ class FindProvider {
   function renderPatterns(){const sel=$('patternSelect');sel.replaceChildren();const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose a saved pattern…';sel.appendChild(placeholder);for(const [i,p] of patterns.entries()){const opt=document.createElement('option');opt.value=String(i);opt.textContent=p.name+(p.hasReplace?' (Find + Replace)':' (Find)');sel.appendChild(opt);}sel.value='';}
   $('patternSelect').onchange=()=>{const i=$('patternSelect').value;if(i==='')return;const p=patterns[Number(i)];if(!p)return;$('find').value=p.find;$('replace').value=p.hasReplace?p.replace:'';$('regex').checked=p.regex;$('case').checked=p.case;$('whole').checked=p.whole;save();$('status').textContent='Loaded pattern: '+p.name+'. Search options restored (including Regular expressions). No search or replacement has been run.';};
   for(const [id,op] of [['patternSave','save'],['patternManage','manage'],['patternImport','import'],['patternExport','export']])$(id).onclick=()=>vscode.postMessage({type:'patterns',action:op,state:state()});
-  window.addEventListener('message',event=>{const m=event.data;if(m.type==='history'){history=m.history;renderHistory();}if(m.type==='patterns'){patterns=m.patterns;renderPatterns();}if(m.type==='folder'){$('folderPath').value=m.label;$('folderPath').dataset.uri=m.uri;save();}if(m.type==='status'){$('status').textContent=m.text;$('status').classList.toggle('zero-matches',/^No matches\.?$/i.test(m.text));$('status').style.color=m.error?'var(--vscode-errorForeground)':'';}if(m.type==='count'){$('status').textContent=m.count+' occurrences found.';$('status').classList.toggle('zero-matches',m.count===0);$('status').style.color='';}});
+  window.addEventListener('message',event=>{const m=event.data;if(m.type==='history'){history=m.history;renderHistory();}if(m.type==='patterns'){patterns=m.patterns;renderPatterns();}if(m.type==='folder'){$('folderPath').value=m.label;$('folderPath').dataset.uri=m.uri;save();}if(m.type==='status'){$('status').textContent=m.text;$('status').classList.toggle('zero-matches',/^No matches\b/i.test(m.text));$('status').style.color=m.error?'var(--vscode-errorForeground)':'';}if(m.type==='count'){$('status').textContent=m.count+' occurrences found.';$('status').classList.toggle('zero-matches',m.count===0);$('status').style.color='';}});
   updateFolder();vscode.postMessage({type:'ready'});
   </script></body></html>`;}
 }

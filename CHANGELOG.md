@@ -1,3 +1,26 @@
+## 0.3.11
+
+## 0.3.12
+
+- Interpret replacement escapes and capture references consistently across editor and multi-file replacements.
+- Use original match captures, including lookarounds and multiline anchors.
+- Preserve document line endings and add replacement regression tests.
+
+
+- Prefer the active editor; validate remembered editor fallback.
+- Reject stale selected-text ranges after document edits; preserve range after Dock single replacement.
+- Clear obsolete highlights and mark result snapshots stale after edits.
+- Prevent overlapping Dock actions and check document versions before navigation and single replacement.
+- Show searched filename or open-file scope in count and no-match status.
+- Clear stored snapshot on Clear.
+
+## 0.3.10
+
+- Fix **All open files** in the Find tab to search background text tabs, not only visible editors.
+- Keep Count All, List Lines, Next/Previous and replacement actions aligned with the selected open-file scope.
+- Preserve full-line results and refresh for background documents.
+- Add regression tests for background tabs, duplicate tabs and non-text tabs.
+
 ## 0.3.9
 
 - Display zero-match search messages in #700000 in Find & Replace Dock and the Find Results summary.

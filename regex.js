@@ -25,10 +25,55 @@ function makeRegex(state) {
   if (!state.find) return null;
   return new RegExp(patternSource(state), 'gmu' + (state.case ? '' : 'i'));
 }
-/** Expand JavaScript replacement tokens using the same whole-word boundaries. */
-function replacement(state, matchedText) {
-  const anchored = new RegExp('^(?:' + patternSource(state) + ')$', 'u' + (state.case ? '' : 'i'));
-  return matchedText.replace(anchored, state.replace);
+/** Expand replacement syntax against the original match, without re-matching
+ * isolated text (which loses lookaround context and multiline anchors).
+ * Parse once, so captured text and escaped backslashes are never reinterpreted.
+ */
+function replacement(state, match, eol = '\n') {
+  const normalise = text => text.replace(/\r\n|\r|\n/g, eol);
+  if (!state.regex) return normalise(state.replace);
+  const template = state.replace;
+  let out = '', mode = '', pending = [];
+  function capture(value) {
+    const chars = Array.from(value ?? '');
+    for (let i = 0; i < chars.length; i++) {
+      const op = pending.shift() || mode;
+      out += op === 'u' || op === 'U' ? chars[i].toUpperCase() :
+        op === 'l' || op === 'L' ? chars[i].toLowerCase() : chars[i];
+    }
+    mode = ''; pending = [];
+  }
+  for (let i = 0; i < template.length; i++) {
+    const c = template[i], next = template[i + 1];
+    if (c === '\\') {
+      if (next === 'n' || next === 't' || next === '\\') {
+        out += next === 'n' ? '\n' : next === 't' ? '\t' : '\\'; i++; continue;
+      }
+      if (next === 'u' || next === 'l') { pending.push(next); i++; continue; }
+      if (next === 'U' || next === 'L') { mode = next; i++; continue; }
+    }
+    if (c === '$') {
+      if (next === '$') { out += '$'; i++; continue; }
+      if (next === '&') { capture(match[0]); i++; continue; }
+      if (next === '`' || next === "'") {
+        capture(next === '`' ? match.input.slice(0, match.index) : match.input.slice(match.index + match[0].length)); i++; continue;
+      }
+      if (next && /[0-9]/.test(next)) {
+        let n = Number(next), consumed = 1;
+        const second = template[i + 2];
+        if (second && /[0-9]/.test(second) && Number(next + second) < match.length) {
+          n = Number(next + second); consumed = 2;
+        }
+        if (n < match.length) { capture(match[n]); i += consumed; continue; }
+      }
+      if (next === '<' && match.groups) {
+        const end = template.indexOf('>', i + 2);
+        if (end !== -1) { capture(match.groups[template.slice(i + 2, end)]); i = end; continue; }
+      }
+    }
+    out += c;
+  }
+  return normalise(out);
 }
 /** Advance past an empty match without splitting a UTF-16 surrogate pair. */
 function advanceEmpty(regex, text) {

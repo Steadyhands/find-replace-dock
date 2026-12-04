@@ -1,0 +1,8 @@
+node_modules/**
+tests/**
+docs/**
+README-BUILD.md
+.git/**
+.github/**
+.vscode-test/**
+*.vsix
