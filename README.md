@@ -5,7 +5,7 @@ A persistent, dockable Find and Replace interface for Visual Studio Code. Design
 ## Features
 
 - **Find**: Next, Previous, Count All and List Lines.
-- **Replace**: Replace Once (stay), Replace & Next and Replace All.
+- **Replace**: All Find actions, plus Replace Once (stay), Replace & Next and Replace All.
 - **Find in Files**: search open files (default), a workspace or a selected folder.
 - **Replace in Files**: review a selectable list of proposed changes before applying them.
 - **Saved Patterns**: save Find-only patterns or Find/Replace pairs; rename, duplicate, update, delete, import and export them.
@@ -73,6 +73,8 @@ Workspace search excludes `.git` and `node_modules`. Searches are capped at 10,0
 
 **Save Current** stores the current Find expression, optional Replace text and matching options. Selecting a saved pattern only fills the controls: **it never runs a search or replacement automatically**. Use **Manage…** to edit, duplicate, rename or delete entries. **Import…** and **Export…** exchange a versioned JSON library.
 
+Editing a loaded pattern’s expressions or matching options clears its dropdown selection without changing the saved entry, allowing the same pattern to be selected again.
+
 Imported libraries must contain version 1 and no more than 1,000 entries; imports are limited to 1 MB. The library and history persist in VS Code extension storage. The extension does not transmit document contents or patterns to a remote service and has no telemetry feature.
 
 ## Keyboard And Accessibility
@@ -108,7 +110,7 @@ MIT licence. See `LICENSE` and `CHANGELOG.md`. The publisher identity is current
 
 ## List Lines (Find Results)
 
-On the **Find** tab, select **List Lines** to capture one result for each matching line. Results appear in a separate **Find Results** panel, initially in the bottom panel area. Each result displays its original file, line number and complete line text; the panel supports horizontal scrolling for long lines. Select a result to navigate to its source. **Refresh** repeats the captured search; **Clear** empties the list. New List Lines searches replace the previous snapshot. Results are not live; when a document has changed since capture, navigation is blocked until you refresh, preventing inaccurate jumps. The existing **Highlight all matches** checkbox controls highlighting independently.
+On the **Find** or **Replace** tab, select **List Lines** to capture one result for each matching line. Results appear in a separate **Find Results** panel, initially in the bottom panel area. Each result displays its original file, line number and complete line text; the panel supports horizontal scrolling for long lines. Select a result to navigate to its source. **Refresh** repeats the captured search; **Clear** empties the list. New List Lines searches replace the previous snapshot. Results are not live; when a document has changed since capture, navigation is blocked until you refresh, preventing inaccurate jumps. The existing **Highlight all matches** checkbox controls highlighting independently.
 
 ## Support And Feedback
 

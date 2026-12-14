@@ -1,3 +1,14 @@
+## 0.3.14
+
+- Clear stale saved-pattern selection when expressions or stored matching options change, including history recall.
+- Allow immediate re-selection of the same saved pattern without clearing the current fields.
+
+## 0.3.13
+
+- Share Next, Previous, Count All and List Lines between Find and Replace.
+- Separate replacement actions and give Replace All a full-width row.
+- Leave multi-file tabs and search/replacement engines unchanged.
+
 ## 0.3.12
 
 - Interpret replacement escapes and capture references consistently across editor and multi-file replacements.
@@ -5,13 +16,6 @@
 - Preserve document line endings and add replacement regression tests.
 
 
-- Prefer the active editor; validate remembered editor fallback.
-- Reject stale selected-text ranges after document edits; preserve range after Dock single replacement.
-- Clear obsolete highlights and mark result snapshots stale after edits.
-- Prevent overlapping Dock actions and check document versions before navigation and single replacement.
-- Show searched filename or open-file scope in count and no-match status.
-- Clear stored snapshot on Clear.
-- 
 ## 0.3.11
 
 - Prefer the active editor; validate remembered editor fallback.
