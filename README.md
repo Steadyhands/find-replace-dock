@@ -1,6 +1,6 @@
 # Find & Replace Dock
 
-A persistent, dockable Find and Replace interface for Visual Studio Code. Designed for deliberate editing: **Replace Once** changes a match and stays at the replacement until you choose to move on.
+Find & Replace Dock provides a dockable search and replace interface for Visual Studio Code. Designed for reviewing and editing large or complex documents, it combines regular expression searches, saved regex patterns and clickable search results. The font size of the Find and Replace fields can be adjusted independently of the editor, improving readability when working with complex regex.
 
 ## Features
 
