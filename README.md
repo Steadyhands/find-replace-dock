@@ -76,7 +76,7 @@ Workspace and folder search exclude `.git` and `node_modules` and are capped at 
 
 ## List Lines By Highlight Colour
 
-This optional feature works with the settings of [Highlight](https://marketplace.visualstudio.com/items?itemName=fabiospampinato.vscode-highlight) (Fabio Spampinato). Your configured regex rules remain the single source of truth.
+This optional feature works with the settings of [Highlight](https://marketplace.visualstudio.com/items?itemName=fabiospampinato.vscode-highlight) (Fabio Spampinato). Your configured regex rules remain unchanged.
 
 1. Open a text file and select **Find** or **Replace**.
 2. Choose **Current file**, **Selected text** or **All open files** using the existing scope controls.
@@ -105,7 +105,7 @@ Optionally add a `dockLabel` string to an existing object-form rule in `highligh
 
 The Dock reads the label from the rule itself; no separate label mapping is required. Named colours occupy full-width rows, and the exact configured value is in the tooltip and accessible name. Missing, blank or non-string labels use the ordinary colour name/hex. Labels are treated as plain text, with whitespace collapsed and a maximum of 200 characters. Multiple rules with the same colour still share one checkbox; identical labels are deduplicated and distinct labels are joined. Renaming a label does not change selection or matching. The Find Results heading also uses the labels, updating on a manual refresh.
 
-`dockLabel` is metadata understood by Find & Replace Dock; it is not an officially documented Highlight option. The Dock does not write to Highlight settings, and compatibility with installed/future Highlight versions should be verified.
+`dockLabel` is metadata understood by Find & Replace Dock; it is not an officially documented Highlight option. The Dock does not write to Highlight settings.
 
 The colour search respects the configured regex flags (global iteration and capture indices are added for scanning), capture group decorations, enabled settings and rule-level file, language and theme filters. It recognises configured static HEX, named, RGB/HSL and theme colour values, as well as light/dark decoration overrides. Rules using dynamically substituted colours (such as `$1`) are outside this feature's scope. Invalid or unsupported rules are skipped and reported. The palette indicates applicable configured rules, not a live count of matching text. For All open files, it is populated from loaded text documents; the scan includes background text tabs.
 
