@@ -1,3 +1,35 @@
+## 0.3.18
+
+- Read optional `dockLabel` metadata directly from each Highlight regex rule, with colour/hex labels as the fallback.
+- Display named colours in a full-width list; retain the configured colour in the tooltip and accessible label.
+- Keep colour-based grouping and selection unchanged, including multiple rules with the same colour; display distinct labels together and use the labels in Find Results.
+- Read-only integration: no separate label settings or modification of Highlight configuration.
+- Add tests for label discovery, shared colours, malformed labels, manual refresh and generated webview rendering.
+
+## 0.3.17
+
+- Keep ordinary and colour-filtered List Lines snapshots clickable after source edits, including already corrected lines.
+- Navigate to the saved line and column; clamp to the current document bounds if lines or characters were removed.
+- Indicate a changed source without fading or disabling result rows. Refresh remains manual.
+- Retain existing replacement and selected-text refresh safety checks; add regression tests for navigation after edits.
+
+## 0.3.16
+
+- Add a collapsible **List Lines by Highlight Colour** section to the Find and Replace tabs without changing the tab strip.
+- Discover applicable static colours from Highlight settings, including document-specific overrides, regex flags, capture groups and language/file/theme filters.
+- Allow multiple colours and reuse the existing search scopes, cancellation, Find Results snapshots, navigation, Refresh and Clear.
+- Preserve Find/Replace fields, selected colours and disclosure state; no document edits, settings changes or duplicate regex library required.
+- Report unsupported rules and capture limits; add regression tests for colour matching, selected-text scope, multi-file results and generated webview interaction.
+
+## 0.3.15
+
+- Show a file-discovery indicator, then file-based progress, a running match count and elapsed time in the Dock during Find in Files and replacement preview.
+- Add Cancel Search, with cooperative cancellation during discovery and scanning; do not publish partial results or apply replacements on cancellation.
+- Keep progress visible across Dock tabs and restore it when the Dock is reopened. Preserve editor focus when displaying completed results.
+- Report skipped files and discovery/result limits; discard a file's incomplete snapshot if it changes during scanning.
+- Restore normal search controls on completion, cancellation or error. Add host and generated-webview regression tests.
+- Correct the existing No matches status colour check in the generated webview.
+
 ## 0.3.14
 
 - Clear stale saved-pattern selection when expressions or stored matching options change, including history recall.

@@ -1,6 +1,6 @@
 # Build And Publication Preparation
 
-This repository contains the v0.3.14 extension source and release-preparation documents.
+This repository contains the v0.3.18 extension source and release-preparation documents.
 
 ## Checks
 
@@ -10,6 +10,8 @@ From the repository root, with Node.js installed:
 npm test
 npm run check
 ```
+
+The tests exercise the matching engine, open tabs, search state, saved patterns, multi-file progress/cancellation, Highlight colour filtering and labels, snapshot navigation after edits, and the generated webview script using a simulated DOM. They do not replace the manual acceptance tests in VS Code.
 
 ## Package A VSIX
 
